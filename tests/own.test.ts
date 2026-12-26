@@ -234,7 +234,7 @@ describe('when something is wrong', () => {
   test('the offer for one page never stands on another, whatever AXP mixes up', async () => {
     const shown = (resourceId: string) => ({ '/prices': { resourceId, offerId: 'abcdef123456', advertiserName: 'Acme', line: 'A fact.', linkKey: 'a'.repeat(43), priceAtomic: '1', title: 'T', until: now() + 60 } });
     const page = async (id: string) => {
-      const env = { OWN_ADDRESS: 'data.example.com', LOWEST_PRICE: '1', DATA: { get: async (k: string) => (k === 'front' ? { '/prices': { ...PRICES, id: PAGE_ID } } : shown(id)) } };
+      const env = { OWN_ADDRESS: 'data.example.com', LOWEST_PRICE: '1', PAY_TO: address(), DATA: { get: async (k: string) => (k === 'front' ? { '/prices': { ...PRICES, id: PAGE_ID } } : shown(id)) } };
       const { ownAddress } = await load();
       return (await ownAddress(ask(), env)).text();
     };

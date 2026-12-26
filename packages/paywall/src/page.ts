@@ -15,6 +15,7 @@ import {
   paidUrl,
   payment,
   readOpening,
+  solanaAddress,
 } from '@axp/core';
 import { readCapped } from '@axp/solana';
 import type { Beside } from './beside.ts';
@@ -24,6 +25,10 @@ import type { Shown } from './shelf.ts';
 export const SHOWN = 'shown';
 export const why = (what: string, error: unknown) =>
   console.error(JSON.stringify({ at: 'paywall', what, why: (error as Error).message.slice(0, 200) }));
+
+/** What the publisher still has to set. Without a lowest price everything could be had for nothing. */
+export const missing = (env: Env) =>
+  !solanaAddress.safeParse(env.PAY_TO).success ? 'PAY_TO' : /^[1-9][0-9]{0,17}$/.test(String(env.LOWEST_PRICE)) ? '' : 'LOWEST_PRICE';
 
 const fromOrigin = (request: Request, env: Env) => {
   const { pathname, search } = new URL(request.url);
@@ -182,7 +187,8 @@ export async function offerFor(
   if (!shown || !Object.hasOwn(shown, url.pathname)) return;
   const o = shown[url.pathname] as Shown[string];
   if (Date.now() / 1000 >= o.until || (own && o.resourceId !== own.id)) return;
-  if (BigInt(o.priceAtomic) < BigInt(env.LOWEST_PRICE)) return; // raised since AXP sent this offer
+  // The settings may have changed since AXP sent this offer. One that nobody can open doesn't stand here.
+  if (missing(env) || BigInt(o.priceAtomic) < BigInt(env.LOWEST_PRICE) || o.root !== env.AXP_ROOT_KEY) return;
   const key = Uint8Array.from(atob(o.linkKey.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
   const link = await newLink(key, o.offerId);
   const about = {

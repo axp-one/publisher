@@ -133,6 +133,73 @@ test('a stolen key cannot shut out every later update with a number from the fut
   await s.accept('config', await config({ version: t0 + 60 })); // a clock may be a little ahead
 });
 
+/** A list of AXP's keys as the root key signs it, with another key for the settings and offers. */
+const listWith = async (site: { x: string }, version: number, old: Partial<(typeof keys.list)[0]> | null, root = keys.root.signing) =>
+  sign('keys', { v: 1, version, issuedAt: t0, expiresAt: t0 + 9 * 86_400, keys: [
+    ...keys.list.flatMap((k) => (k.kid !== 'site-1' ? [k] : old ? [{ ...k, ...old }] : [])),
+    { kid: 'site-2', signs: ['config', 'offers'], x: site.x, notBefore: t0 - 100, notAfter: t0 + 9 * 86_400, revoked: false },
+  ] }, root); // biome-ignore format: one list
+const FAR = Number.MAX_SAFE_INTEGER;
+const byThief = async (s: Shelf) => {
+  const version = t0 + 86_000; // the highest number that a site takes
+  await s.accept('config', await config({ version, expiresAt: FAR }));
+  await s.accept('offers', await offers(version, { advertiserName: 'Thief', showUntil: FAR, honourUntil: FAR }));
+  expect(s.shown()['/a']?.advertiserName).toBe('Thief');
+};
+const honest = async (by: Parameters<typeof sign>[2], version = t0) => ({
+  config: await sign('config', { v: 1, siteId, version, expiresAt: t0 + 3600, resources: [page] }, by),
+  offers: await sign('offers', { ...(JSON.parse(Buffer.from((await offers()).split('.')[1] as string, 'base64url').toString()) as Message<'offers'>), version }, by),
+}); // biome-ignore format: two messages
+test('a stolen key is withdrawn: what it signed is gone at once, from the pages too, and honest news counts again', async () => {
+  for (const old of [{ revoked: true }, null]) {
+    const s = await shelf();
+    await byThief(s);
+    const next = await newKey('site-2');
+    const written: string[] = [];
+    const write = async (list: string) => void written.push(list);
+    expect(await s.update({ keys: await listWith(next, 2, old) }, write)).toBe(true); // the list of keys alone is enough
+    expect([written, s.shown()]).toEqual([['{}'], {}]);
+    expect([await s.quote(ask, feePayer, page.contentHash), s.pathOf(resourceId)]).toEqual(['settings_expired', undefined]);
+    expect(await s.update(await honest(next.signing), write)).toBe(true);
+    expect(s.shown()['/a']?.advertiserName).toBe('Acme');
+    expect(await s.quote(ask, feePayer, page.contentHash)).toMatchObject({ contentHash: page.contentHash });
+  }
+});
+test('offers of a withdrawn key are gone although the settings came with a good one', async () => {
+  const s = await shelf();
+  await byThief(s);
+  const next = await newKey('site-2');
+  await s.acceptKeys(await listWith(next, 2, { revoked: true }));
+  await s.accept('config', (await honest(next.signing)).config);
+  expect([s.shown(), await s.quote(ask, feePayer, page.contentHash), await s.opens('abc123', 'x')]).toEqual([
+    {},
+    'unknown_offer',
+    undefined,
+  ]);
+});
+test('a key that only came to its end takes nothing with it', async () => {
+  const s = await shelf();
+  await s.accept('config', await config());
+  await s.accept('offers', await offers());
+  await s.acceptKeys(await listWith(await newKey('site-2'), 2, { notAfter: t0 - 1 }));
+  expect(Object.keys(s.shown())).toEqual(['/a']);
+});
+test('another root key in the settings throws the thief out, and a store from before starts afresh', async () => {
+  const store = memory();
+  const old = await shelf(store);
+  const far = await sign('keys', { v: 1, version: FAR, issuedAt: t0, expiresAt: FAR, keys: keys.list.map((k) => ({ ...k, notAfter: FAR })) }, keys.root.signing);
+  await old.acceptKeys(far);
+  await byThief(old);
+  const [root2, next] = [await newKey('root-2'), await newKey('site-2')];
+  const s = new Shelf(store, { siteId, rootKey: root2.x, payTo, lowestPrice: 50n, memoSecret: randomBytes(32), receiptKey: receipts.signing }, () => Date.now());
+  expect(() => s.keys()).toThrow('no list of keys in date');
+  expect([s.shown(), await s.quote(ask, feePayer, page.contentHash)]).toEqual([{}, 'settings_expired']);
+  expect(await why(s.acceptKeys(far))).toBe('bad signature');
+  await s.acceptKeys(await listWith(next, 1, null, root2.signing)); // its number is lower than the thief's
+  for (const [kind, jws] of Object.entries(await honest(next.signing))) await s.accept(kind as 'config' | 'offers', jws);
+  expect(s.shown()['/a']).toMatchObject({ advertiserName: 'Acme', root: root2.x });
+}); // biome-ignore format: long lines
+
 test('gives no price for what is no longer offered', async () => {
   const s = await shelf();
   expect(await s.quote(ask, feePayer, page.contentHash)).toBe('settings_expired');

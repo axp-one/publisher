@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { type Message, NETWORK, newLink, oneKey, sha256, sign, TEST_USDC, VERSION, verify } from '@axp/core';
+import { type Message, NETWORK, newKey, newLink, oneKey, sha256, sign, TEST_USDC, VERSION, verify } from '@axp/core';
 import { facilitator, type Remembered } from '@axp/paywall/facilitator';
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { createTestHarness, unstable_startWorker } from 'wrangler';
@@ -228,7 +228,7 @@ test('a page we cannot read comes as it is, whatever it says about itself', asyn
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const bytes = Buffer.from('<html><body><h1>Caf\xe9</h1></body></html>', 'latin1');
   const shown = { '/prices': { offerId: 'abcdef123456', linkKey: 'a'.repeat(43), priceAtomic: '10000', advertiserName: 'A', line: 'L', title: 'T', until: now() + 60 } };
-  const env = { LOWEST_PRICE: '1', DATA: { get: async () => shown } };
+  const env = { LOWEST_PRICE: '1', PAY_TO: address(), DATA: { get: async () => shown } };
   const see = async (headers: Record<string, string>) => {
     vi.stubGlobal('fetch', async () => new Response(bytes, { headers }));
     const r = await pageInNode(new Request('https://s.example/prices'), env);
@@ -450,17 +450,18 @@ test('without a lowest price the site sells nothing, instead of selling for noth
       expect((await fetch(`${at}/prices`)).status).toBe(200); // and its pages are as they always were
     });
 }, 60_000);
-test('a raised lowest price: the old offer leaves the pages before AXP has said anything new', async () => {
+test('a raised or missing lowest price, or another root key: the old offer leaves the pages before AXP has said anything new', async () => {
   await tell();
   const { DATA } = await worker.getWorker<{ DATA: { get(k: string): Promise<string> } }>('axp-paywall').getEnv();
   const list = await DATA.get('shown');
-  for (const [LOWEST_PRICE, stands] of [['10000', true], ['10001', false]] as const)
-    await withWorker({ LOWEST_PRICE }, async (at, h) => {
+  const other = (await newKey('root-2')).x; // changed after a break-in at AXP: what the old one vouched for goes at once
+  for (const [vars, stands] of [[{ LOWEST_PRICE: '10000' }, true], [{ LOWEST_PRICE: '10001' }, false], [{ LOWEST_PRICE: '' }, false], [{ LOWEST_PRICE: '0' }, false], [{ LOWEST_PRICE: '1', PAY_TO: '' }, false], [{ LOWEST_PRICE: '1', AXP_ROOT_KEY: other }, false]] as const)
+    await withWorker(vars, async (at, h) => {
       const env = await h.getWorker<{ DATA: { put(k: string, v: string): Promise<void> } }>('axp-paywall').getEnv();
       await env.DATA.put('shown', list);
-      expect((await (await fetch(`${at}/prices`)).text()).includes('data-axp-offer')).toBe(stands);
+      expect([vars, (await (await fetch(`${at}/prices`)).text()).includes('data-axp-offer')]).toEqual([vars, stands]);
     });
-}, 60_000); // biome-ignore format: two prices
+}, 60_000); // biome-ignore format: settings
 test('whether a payment landed: the site asks its own Solana node, and without one believes AXP a few times a day', async () => {
   type SiteStub = { landed(tx: string): Promise<boolean>; quote(o: object): Promise<unknown> };
   const site = async (h: Harness) => {
@@ -679,7 +680,7 @@ test('however often somebody who calls themselves ChatGPT reads a page, the obje
   const { offerFor } = (await import(['../packages/paywall/src', 'page.ts'].join('/'))) as { offerFor: (...x: unknown[]) => Promise<object | undefined> };
   const about = { asset: TEST_USDC, network: NETWORK, advertiserName: 'Acme', line: 'A fact.', linkKey: 'a'.repeat(43), priceAtomic: '10000', offerId: 'abcdef123456', title: 'T', until: now() + 600 };
   const [one, two] = [randomUUID(), randomUUID()];
-  const env = { LOWEST_PRICE: '1', DATA: { get: async () => ({ '/one': { ...about, resourceId: one }, '/two': { ...about, resourceId: two } }) } };
+  const env = { LOWEST_PRICE: '1', PAY_TO: address(), DATA: { get: async () => ({ '/one': { ...about, resourceId: one }, '/two': { ...about, resourceId: two } }) } };
   const called: string[] = [];
   const read = (path: string) => offerFor(new Request(`https://shop.example${path}`, { headers: { 'user-agent': 'ChatGPT-User/1.0' } }), env, undefined, (id: string) => void called.push(id));
   for (const path of ['/one', '/one', '/two', '/one', '/none']) expect(!!(await read(path))).toBe(path !== '/none');

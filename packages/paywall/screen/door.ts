@@ -168,7 +168,9 @@ export async function signIn(place: Element, button: Button): Promise<void> {
   return new Promise((inside) => {
     const waiting = (knownBy: unknown) => {
       // Near the end of the hour the program can't see it at once.
-      if (typeof knownBy === 'number') {
+      if (typeof knownBy === 'number' && knownBy < Date.now() - 60_000)
+        screen('Waiting for Cloudflare', h('p', {}, 'Cloudflare hasn’t said yet that AXP’s key to this account is dead. This page opens once it has. It looks again every few seconds.'));
+      else if (typeof knownBy === 'number') {
         const at = new Date(knownBy).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         screen('Waiting for Cloudflare', h('p', {}, `Have you confirmed at Cloudflare already? Then this page opens by ${at}. You can close it and come back.`), h('p', {}, 'If you haven’t, the time for it is over. Install again from AXP.'));
       } else screen('Waiting for Cloudflare', h('p', {}, 'This page opens when the Cloudflare account is yours. Confirm at Cloudflare, then come back here. It looks again every few seconds.'));

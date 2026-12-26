@@ -82,7 +82,7 @@ describe('has it been taken over?', () => {
     expect((await p.ask('state')).knownBy).toBeUndefined();
     p.world.now = ENDS[0] - 2 * MINUTE + 1;
     expect((await p.ask('state')).knownBy).toBe(ENDS[1] + 30 * MINUTE);
-    p.world.now = ENDS[1] + 30 * MINUTE + 1;
+    Object.assign(p.world, { now: ENDS[1] + 30 * MINUTE + 1, status: 401 });
     const after = await p.ask('state');
     expect([after.state, after.knownBy]).toEqual(['taken', undefined]);
   });
@@ -96,6 +96,11 @@ describe('has it been taken over?', () => {
     for (const from of [NOBODY, { state: 'waiting', refused: 0 } as const]) expect(knownAfter([401], ENDS[1] + 30 * MINUTE + 1, from).state).toBe('taken');
     expect(next({ state: 'waiting', refused: 0 }, 401, ENDS[0] + 31 * MINUTE, [ENDS[1], ENDS[0]]).state).toBe('waiting');
   });
+  test('long after the end: only an answer that refuses the key says it was taken, never a key that still works, and no silence', () => {
+    const late = ENDS[1] + 31 * MINUTE;
+    for (const s of [200, 0, 404, 429, 500, 503, 302]) expect([s, knownAfter([s, s, s, s], late, { state: 'waiting', refused: 0 }).state]).toEqual([s, 'waiting']);
+    for (const s of [401, 403]) expect([s, knownAfter([200, 0, s], late).state]).toEqual([s, 'taken']);
+  }); // biome-ignore format: long lines
   test('taken never goes back', () => expect(knownAfter([200, 200, 401], START, { state: 'taken', refused: 3 }).state).toBe('taken'));
   test('asks at most once in five seconds, and never again once it is known', async () => {
     const p = program({ taken: false });

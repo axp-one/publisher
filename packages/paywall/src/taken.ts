@@ -20,9 +20,9 @@ export function next(before: Taken, status: number, now: number, ends: readonly 
   if (before.state === 'taken') return before;
   // A setting that is no time: we would no longer see the end coming, and the end looks just like a takeover.
   if (!ends.every((x) => Number.isSafeInteger(x) && x > 0)) return before;
-  // Cloudflare deletes what nobody took. So whoever still answers was taken.
-  if (now > Math.max(...ends) + AFTER_THE_END) return { ...before, state: 'taken' };
   if (status === 200) return { state: 'waiting', refused: 0 };
+  // Cloudflare deletes what nobody took. So whoever still answers was taken. But only a key that is refused lets anybody in, never the time alone.
+  if (now > Math.max(...ends) + AFTER_THE_END && (status === 401 || status === 403)) return { ...before, state: 'taken' };
   // Before its first success a key may only be too new, and at the end of its hour it dies by itself. A 403 comes for some seconds with every new address.
   if (before.state !== 'waiting' || status !== 401 || now > Math.min(...ends) - NEAR_THE_END) return before;
   const refused = before.refused + 1;

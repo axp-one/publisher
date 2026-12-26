@@ -10,13 +10,22 @@ export interface Store {
 
 /** Takes in a newer list of AXP's public keys, if the root key signed it. Anyone may bring it. */
 export async function acceptKeys(store: Store, jws: string, rootKey: string, now: number): Promise<void> {
-  const list = await verifyKeys(jws, rootKey, store.get<Message<'keys'>>('keys')?.version ?? 1, now);
+  const newest = () => keptKeys(store, rootKey)?.version ?? 1;
+  const list = await verifyKeys(jws, rootKey, newest(), now);
   // Looked up again: another list may have come in while we checked this one.
-  if (list.version >= (store.get<Message<'keys'>>('keys')?.version ?? 1)) store.put('keys', list);
+  if (list.version < newest()) return;
+  store.put('keys', list);
+  store.put('keys/root', rootKey);
 }
+/**
+ * The last list, if the root key that stands in the settings now has signed it. So another AXP_ROOT_KEY shuts out whoever stole the old one: what
+ * the old one vouched for counts for nothing from that moment on.
+ */
+export const keptKeys = (store: Store, rootKey: string): Message<'keys'> | undefined =>
+  store.get('keys/root') === rootKey ? store.get<Message<'keys'>>('keys') : undefined;
 /** The keys to check a message with. A list past its date counts for nothing: a withdrawn key must not live on where news is slow. */
-export function keysNow(store: Store, now: number): KeyList {
-  const list = store.get<Message<'keys'>>('keys');
+export function keysNow(store: Store, rootKey: string, now: number): KeyList {
+  const list = keptKeys(store, rootKey);
   if (!list || now >= list.expiresAt) throw new BadMessage('no list of keys in date');
   return list.keys;
 }

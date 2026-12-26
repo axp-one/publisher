@@ -106,6 +106,9 @@ async function check<T extends Signed>(type: T, jws: string, keys: KeyList, expe
   return message;
 }
 
+/** The public key of whoever signed this. Only for a message that `verify` took with the same keys: the name in it alone proves nothing. */
+export const signerOf = (type: Signed, jws: string, keys: KeyList) => keys.find((k) => k.kid === headerOf(type, jws))?.x;
+
 /** For acting on a message: signature, kind, shape, meant for us, not older than what we have, and a key in date right now. */
 export const verify = <T extends Signed>(type: T, jws: string, keys: KeyList, expected: Expected<T>, now = seconds()) =>
   check(type, jws, keys, expected, now);

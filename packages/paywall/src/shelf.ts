@@ -1,5 +1,5 @@
 import {
-  acceptKeys, BadMessage, type KeyList, keysNow, type Message, NETWORK, OPENS_FOR, paymentMemo, readLink, type SigningKey, type Store, sha256, sign, TEST_USDC, verify, type X402Quote,
+  acceptKeys, BadMessage, type KeyList, keptKeys, keysNow, type Message, NETWORK, OPENS_FOR, paymentMemo, readLink, type SigningKey, type Store, sha256, sign, signerOf, TEST_USDC, verify, type X402Quote,
 } from '@axp/core'; // biome-ignore format: one list
 
 export interface ShelfSetup {
@@ -21,6 +21,8 @@ type Offer = Message<'offers'>['items'][0];
 interface Head {
   version: number;
   ids: string[];
+  /** AXP's public key that signed this. When that key is withdrawn, what it signed counts for nothing any more. */
+  by: string;
   expiresAt?: number;
 }
 export type Shown = Record<
@@ -28,6 +30,8 @@ export type Shown = Record<
   Pick<Offer, 'resourceId' | 'offerId' | 'advertiserName' | 'line' | 'landingUrl' | 'linkKey' | 'priceAtomic'> & {
     title: string;
     until: number;
+    /** AXP's root key, so that a page view sees when the publisher has changed it (page.ts). */
+    root: string;
   }
 >;
 const OLDER = 'older than one already seen';
@@ -56,13 +60,20 @@ export class Shelf {
     this.#me = me;
     this.#now = () => Math.floor(now() / 1000);
   }
-  keys = (): KeyList => keysNow(this.#store, this.#now());
+  keys = (): KeyList => keysNow(this.#store, this.#me.rootKey, this.#now());
   acceptKeys = (jws: string) => acceptKeys(this.#store, jws, this.#me.rootKey, this.#now());
-  #version = (kind: Kind) => this.#store.get<Head>(kind)?.version ?? 0;
+  /** What counts of the last message: nothing, once its key was withdrawn or left out of the list. A key that only came to its end takes nothing with it. */
+  #head(kind: Kind): Head | undefined {
+    const head = this.#store.get<Head>(kind);
+    const by = head && keptKeys(this.#store, this.#me.rootKey)?.keys.find((k) => k.x === head.by);
+    return by && !by.revoked && by.signs.includes(kind) ? head : undefined;
+  }
+  #version = (kind: Kind) => this.#head(kind)?.version ?? 0;
 
   /** Anyone may bring these; only AXP's signature and a higher number count. Every page has its own row, so a large site fits. */
   async accept(kind: Kind, jws: string): Promise<void> {
-    const m = await verify(kind, jws, this.keys(), { siteId: this.#me.siteId, minVersion: 1 }, this.#now());
+    const keys = this.keys();
+    const m = await verify(kind, jws, keys, { siteId: this.#me.siteId, minVersion: 1 }, this.#now());
     const rows: (Page | Offer)[] = 'items' in m ? m.items : m.resources;
     for (const r of rows) if (BigInt(r.priceAtomic) < this.#me.lowestPrice) throw new BadMessage('a price is below what this site accepts');
     // The number follows the clock. One from far ahead, made with a stolen key, would shut out every honest update after it.
@@ -77,6 +88,7 @@ export class Shelf {
     this.#store.put<Head>(kind, {
       version: m.version,
       ids,
+      by: signerOf(kind, jws, keys) as string,
       ...('expiresAt' in m ? { expiresAt: Math.min(m.expiresAt, this.#now() + AT_MOST) } : {}),
     });
   }
@@ -85,7 +97,7 @@ export class Shelf {
   #row = <T>(kind: Kind, id: string) => this.#store.get<T>(`${NAMES[kind]}/${id}`);
 
   /** Where AXP believes this page stands. */
-  pathOf = (resourceId: string) => this.#row<Page>('config', resourceId)?.publicPath;
+  pathOf = (resourceId: string) => (this.#head('config') ? this.#row<Page>('config', resourceId)?.publicPath : undefined);
 
   /**
    * Takes in what AXP sent, keys first, because the others are checked with them. `write` puts the list for the pages outside: only when AXP
@@ -95,7 +107,15 @@ export class Shelf {
     let news = 0;
     let refused: unknown;
     try {
-      if (typeof m.keys === 'string') await this.acceptKeys(m.keys);
+      if (typeof m.keys === 'string') {
+        const stood = !!this.#head('config') && !!this.#head('offers');
+        await this.acceptKeys(m.keys);
+        // The key behind the offers was withdrawn: they leave the pages now, and not only when AXP sends new ones.
+        if (stood && !(this.#head('config') && this.#head('offers'))) {
+          this.#store.put(UNSHOWN, { news: 0, kind: 'keys', tried: 0 });
+          news++;
+        }
+      }
       for (const kind of ['config', 'offers'] as const) {
         const jws = m[kind];
         if (typeof jws !== 'string') continue;
@@ -129,9 +149,10 @@ export class Shelf {
   }
   /** What stands on the site's pages now, by path. Read on every page view, so it is kept as one small list outside this object. */
   shown(): Shown {
-    const until = this.#store.get<Head>('config')?.expiresAt ?? 0;
+    const until = this.#head('config')?.expiresAt ?? 0;
     const pages: Shown = {};
-    for (const id of this.#store.get<Head>('offers')?.ids ?? []) {
+    if (!until) return pages;
+    for (const id of this.#head('offers')?.ids ?? []) {
       const o = this.#row<Offer>('offers', id) as Offer;
       const page = this.#row<Page>('config', o.resourceId);
       if (!o.showUntil || !page?.sponsored || this.#tooCheap(o)) continue;
@@ -146,6 +167,7 @@ export class Shelf {
         priceAtomic,
         title: page.title,
         until: Math.min(o.showUntil, until),
+        root: this.#me.rootKey,
       };
     }
     return pages;
@@ -160,10 +182,10 @@ export class Shelf {
     feePayer: string,
     contentHash: string | undefined,
   ): Promise<Quoted | string> {
-    const until = this.#store.get<Head>('config')?.expiresAt ?? 0;
+    const until = this.#head('config')?.expiresAt ?? 0;
     if (this.#now() >= until) return 'settings_expired';
     const page = this.#row<Page>('config', o.resourceId);
-    const offer = this.#row<Offer>('offers', o.offerId);
+    const offer = this.#head('offers') && this.#row<Offer>('offers', o.offerId);
     if (!page?.sponsored || offer?.resourceId !== o.resourceId) return 'unknown_offer';
     if (this.#now() >= offer.honourUntil) return 'offer_ended';
     if (this.#tooCheap(offer)) return 'below_lowest_price';
@@ -179,7 +201,7 @@ export class Shelf {
   }
   /** Which page this link opens. Undefined when it isn't one of ours, or too old to begin anything. */
   async opens(offerId: string, link: string): Promise<string | undefined> {
-    const offer = this.#row<Offer>('offers', offerId);
+    const offer = this.#head('offers') && this.#row<Offer>('offers', offerId);
     if (!offer) return;
     const key = Uint8Array.from(atob(offer.linkKey.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
     const read = await readLink(key, offerId, link, this.#now() * 1000);

@@ -31,7 +31,7 @@ The payment follows [x402](https://www.x402.org), version 2, and comes out of a 
 
 ## Try it here
 
-You need Node 24.2 or a later 24, or Node 26 or newer, and pnpm 11.29.1. Installing fetches the packages from the internet. After that the try-out runs on your computer alone.
+You need Node 24.2 or a later 24, or Node 26 or newer, and pnpm 11.29.1. Installing fetches the packages from the internet. After that the try-out runs on your computer alone. With another pnpm version, pnpm asks its registry first, and without the internet that takes about a minute.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -49,19 +49,19 @@ There are two ways. The code names both.
 - **The Install button** in AXP's dashboard. AXP makes a new, temporary Cloudflare account, puts this program into it as two Workers (your site, and the data page), and hands you a link. You confirm at Cloudflare, and the account is yours. This makes a site of its own, not one in front of your existing pages.
 - **The `axp` command**, also called "the publisher's command" in the code. It puts the program into your own Cloudflare account, on its own address or in front of pages that you already have. It isn't in this repository.
 
-**When AXP's key ends.** With the button, AXP holds a key to the temporary account for about an hour, until you take the account over. In that time it could change anything in it, this program too. Cloudflare ends the key at the takeover, and the data page lets nobody in before it has seen that the key is refused. A copy of the dead key stays in the settings of the data page's Worker (`INSTALL_KEY`). With the command, AXP never has a key to your account.
+**When AXP's key ends.** With the button, AXP holds a key to the temporary account for about an hour, until you take the account over. In that time it could change anything in it, this program too. Cloudflare ends the key at the takeover, and the data page lets nobody in before it has seen that the key is refused, however much time has gone by. A copy of the dead key stays in the settings of the data page's Worker (`INSTALL_KEY`). One use is left for it: the data page tells AXP which wallet signature let in the first device, and knows AXP by a word made from that key. With the command, AXP never has a key to your account.
 
 **Updates.** Nothing updates itself, and after the takeover AXP can't update the program either. With the command you install a newer version yourself. After the button there is no easy way yet. That is a gap: a fault that is found later stays in your site until you act.
 
 ## What AXP can't do to you
 
-|                                                                                                                                                                                            | Where it is decided                                   | The test                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Change the wallet that is paid, or go below your lowest price. Both are settings in your own Cloudflare account. A lowest price that you raise counts at once, also for offers from before | [shelf.ts](packages/paywall/src/shelf.ts)             | "AXP can change neither the wallet nor the lowest price" in [one-open](tests/one-open.test.ts) |
-| Get data by saying "it is paid", if you have set a Solana node of your own                                                                                                                 | [open.ts](packages/paywall/src/open.ts), `#decide`    | "somebody holds all of AXP's keys…" in [one-open](tests/one-open.test.ts)                      |
-| Choose which data is sold. That is your own list                                                                                                                                           | [index.ts](packages/paywall/src/index.ts), `#forSale` | "a price is for what the publisher put on the page itself…" in [page](tests/page.test.ts)      |
-| Run scripts on your pages, or offer a file for download under your name                                                                                                                    | [page.ts](packages/paywall/src/page.ts)               | "an answer of AXP is a page or a text…" in [page](tests/page.test.ts)                          |
-| Hold up your pages by being silent. A page view never asks AXP anything                                                                                                                    | [page.ts](packages/paywall/src/page.ts), `offerFor`   | "a store that never answers holds up no page" in [page](tests/page.test.ts)                    |
+|                                                                                                                                                                                                                                                                                  | Where it is decided                                   | The test                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Change the wallet that is paid, or go below your lowest price. Both are settings in your own Cloudflare account. A change counts for offers from before too, within a minute: an open that already has its price may still be paid at that price, to the wallet that stood there | [shelf.ts](packages/paywall/src/shelf.ts)             | "AXP can change neither the wallet nor the lowest price" in [one-open](tests/one-open.test.ts) |
+| Get data by saying "it is paid", if you have set a Solana node of your own                                                                                                                                                                                                       | [open.ts](packages/paywall/src/open.ts), `#decide`    | "somebody holds all of AXP's keys…" in [one-open](tests/one-open.test.ts)                      |
+| Choose which data is sold. That is your own list                                                                                                                                                                                                                                 | [index.ts](packages/paywall/src/index.ts), `#forSale` | "a price is for what the publisher put on the page itself…" in [page](tests/page.test.ts)      |
+| Run scripts on your pages, or offer a file for download under your name                                                                                                                                                                                                          | [page.ts](packages/paywall/src/page.ts)               | "an answer of AXP is a page or a text…" in [page](tests/page.test.ts)                          |
+| Hold up your pages by being silent. A page view never asks AXP anything                                                                                                                                                                                                          | [page.ts](packages/paywall/src/page.ts), `offerFor`   | "a store that never answers holds up no page" in [page](tests/page.test.ts)                    |
 
 ## What AXP can do
 
@@ -71,24 +71,25 @@ There are two ways. The code names both.
 - **See the data of an open that was paid for.** It fetches that data to pass it on, or to compare it with its fingerprint. Data that nobody paid for stays with you.
 - See who opens a link. The table below says what is sent.
 - Write the page that an opened link shows, when it doesn't come from this program itself. It runs without scripts and without your cookies.
+- Stop your sales by being silent. AXP sends its settings twice a day, and three days after the last ones nothing is sold.
 - Without a Solana node of your own: be believed 10 times a day that a payment landed. Set `SOLANA_NODE`, and it is never believed. See [SECURITY.md](SECURITY.md).
 
 ## What your site tells AXP
 
-| When                                                            | What                                                                                                                                                                                       |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Somebody opens a link from an offer                             | Their network address, the name that their browser or assistant gives itself, the link, and when it arrived. For a visitor that calls itself ChatGPT also a signed price for this one open |
-| AXP asks for a price, pays or collects the data                 | The price, the publisher's receipt, the data, how long each step took, and when an assistant was given the data                                                                            |
-| What you sell has changed                                       | A list of what is on sale: the page's number at AXP and the fingerprint of its data, with your wallet and your lowest price                                                                |
-| The data page looks for your pages, or its first device came in | Your site's number                                                                                                                                                                         |
-| Anybody asks at `/.axp/key`, without a key                      | Your site's number and public key, your wallet, **your lowest price**, and the version                                                                                                     |
-| Somebody views a page                                           | Nothing                                                                                                                                                                                    |
+| When                                                             | What                                                                                                                                                                                       |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Somebody opens a link under `/.axp/o/`, also one that is made up | Their network address, the name that their browser or assistant gives itself, the link, and when it arrived. For a visitor that calls itself ChatGPT also a signed price for this one open |
+| AXP asks for a price, pays or collects the data                  | The price, the publisher's receipt, the data, how long each step took, and when an assistant was given the data                                                                            |
+| What you sell has changed                                        | A list of what is on sale: the page's number at AXP and the fingerprint of its data, with your wallet and your lowest price                                                                |
+| The data page looks for your pages, or its first device came in  | Your site's number. After the first device came in also the wallet's signature that let it in, with the text that was signed. It moves no money and lets nobody else in                    |
+| Anybody asks at `/.axp/key`, without a key                       | Your site's number and public key, your wallet, **your lowest price**, and the version                                                                                                     |
+| Somebody views a page                                            | Nothing                                                                                                                                                                                    |
 
 **Your lowest price is public.** AXP reads it before it knows any key of your site, so it can't be kept for AXP alone. Don't set it as a secret limit for bargaining.
 
 **The payment service** in `FACILITATOR_URL` gets the payment and the address of the open, but nothing about the visitor. **Your Solana nodes** are asked about the payment.
 
-**What AXP keeps,** which you can't check from this repository: for 30 days, the first part of the visitor's network address with each opened link. When ChatGPT's visit led to an open, also the report that your site signed, with the full address. For those reports no end is set yet.
+**What AXP keeps,** which you can't check from this repository: for 30 days, the first part of the visitor's network address with each opened link. When ChatGPT's visit led to an open, also the report that your site signed, with the full address. That is an address of OpenAI's servers and not of a person: AXP takes a visitor for ChatGPT only if the address is on [OpenAI's public list](https://openai.com/chatgpt-user.json). For those reports no end is set yet.
 
 ## What is in here
 

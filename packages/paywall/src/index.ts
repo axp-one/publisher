@@ -24,7 +24,7 @@ import type { Data } from './live.ts';
 import { bothSayLanded, nodesOf, oneSaysLanded } from './nodes.ts';
 import { PaidOpen } from './open.ts';
 import { FRONT, ownAddress, PAGES, placeOf } from './own.ts';
-import { answerLink, page, SHOWN } from './page.ts';
+import { answerLink, missing, page, SHOWN } from './page.ts';
 import { type Quoted, Shelf } from './shelf.ts';
 
 export { Book, Desk } from './desk.ts';
@@ -42,9 +42,6 @@ const SALE = 'sale';
 /** What the payment service said last, and which data fits on a page. Both only save time. */
 const SERVICE = 'soon/service';
 const SIZES = 'soon/sizes';
-/** What the publisher still has to set. Without a lowest price everything could be had for nothing. */
-const missing = (env: Env) =>
-  !solanaAddress.safeParse(env.PAY_TO).success ? 'PAY_TO' : /^[1-9][0-9]{0,17}$/.test(String(env.LOWEST_PRICE)) ? '' : 'LOWEST_PRICE';
 
 const log = (what: string, error: unknown) =>
   console.error(JSON.stringify({ at: 'paywall', what, why: (error as Error).message.slice(0, 200) }));
