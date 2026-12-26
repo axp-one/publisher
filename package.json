@@ -2,7 +2,7 @@
   "name": "axp-publisher",
   "version": "0.3.2",
   "private": true,
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@11.29.1",
   "engines": {

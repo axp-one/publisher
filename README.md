@@ -114,4 +114,4 @@ There are two ways. The code names both.
 
 ## Licence
 
-Not decided yet. See the first lines of [LICENSE](LICENSE). The packages that a built program contains keep their own licences: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+Apache License 2.0, see [LICENSE](LICENSE). The packages that a built program contains keep their own licences: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
