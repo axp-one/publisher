@@ -71,7 +71,7 @@ There are two ways. The code names both.
 - **See the data of an open that was paid for.** It fetches that data to pass it on, or to compare it with its fingerprint. Data that nobody paid for stays with you.
 - See who opens a link. The table below says what is sent.
 - Write the page that an opened link shows, when it doesn't come from this program itself. It runs without scripts and without your cookies.
-- Stop your sales by being silent. AXP sends its settings twice a day, and three days after the last ones nothing is sold.
+- Stop your sales by being silent. AXP sends its settings twice a day, and nothing is sold any more three days after the last ones, usually after two.
 - Without a Solana node of your own: be believed 10 times a day that a payment landed. Set `SOLANA_NODE`, and it is never believed. See [SECURITY.md](SECURITY.md).
 
 ## What your site tells AXP
