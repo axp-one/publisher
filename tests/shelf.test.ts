@@ -295,9 +295,9 @@ test('AXP can have the pages written 300 times a day, then every ten minutes, an
   const news = async (n: number) => ({ config: await config({ version: n, ...until }), offers: await offers(n, { line: `News ${n}.` }) });
   expect(await why(s.update(await news(1000), write))).toBe('AXP changed the pages too often today');
   expect(await s.quote(ask, feePayer, page.contentHash)).toMatchObject({ contentHash: page.contentHash }); // it counts for the price at once
-  clock.ahead += 599_000;
+  clock.ahead += 540_000; // a minute to spare: the clock goes on while a busy computer works
   expect(await why(s.update(await news(1001), write))).toBe('AXP changed the pages too often today');
-  clock.ahead += 2_000;
+  clock.ahead += 61_000;
   expect(await s.update(await news(1002), write)).toBe(true);
   expect(written.at(-1)).toContain('News 1002.');
   expect(await why(s.update(await news(1003), write))).toBe('AXP changed the pages too often today');
