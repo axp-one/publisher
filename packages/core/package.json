@@ -1,0 +1,17 @@
+{
+  "name": "@axp/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./draft": "./src/draft.ts",
+    "./front-html": "./src/front-html.ts",
+    "./rows": "./src/rows.ts",
+    "./show-money": "./src/show-money.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.7",
+    "jose": "6.3.1"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "axp-publisher",
+  "version": "0.3.2",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=24.2.0"
+  },
+  "scripts": {
+    "try": "node try.ts",
+    "test": "vitest run",
+    "types": "pnpm -r run types && tsc -p .",
+    "screen": "node packages/paywall/screen/build.ts",
+    "build": "pnpm --filter @axp/paywall exec wrangler deploy --dry-run --outdir dist/readers && pnpm --filter @axp/paywall exec wrangler deploy --config wrangler.data.jsonc --dry-run --outdir dist/data",
+    "lint": "biome check .",
+    "check": "pnpm lint && pnpm types && pnpm build && pnpm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1",
+    "@axp/core": "workspace:*",
+    "@axp/paywall": "workspace:*",
+    "@axp/solana": "workspace:*",
+    "@solana/kit": "8.6.0"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2024"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "exclude": [
+    "tests/**/*.screen.test.ts",
+    "packages/paywall/src/data-page.ts",
+    "packages/paywall/src/data.ts",
+    "packages/paywall/src/desk.ts",
+    "packages/paywall/src/index.ts",
+    "packages/paywall/src/own.ts",
+    "packages/paywall/src/page.ts"
+  ],
+  "include": ["packages/*/src/**/*.ts", "packages/paywall/screen/build.ts", "tests/**/*.ts", "try.ts", "vitest.config.ts"]
+}

@@ -1,0 +1,19 @@
+{
+  "files": {
+    "includes": ["**", "!**/worker-configuration.d.ts", "!**/.wrangler", "!**/dist", "!**/screen.gen.ts"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 140
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  // The data page as a Worker of its own, with passkeys (src/data.ts). Only for a program that AXP installed.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "axp-paywall-data",
+  "main": "src/data.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "invocation_logs": false } },
+  "vars": {
+    // The one host name where this page answers. The readers' Worker has the same in its own DATA_PAGE_ADDRESS, and "passkeys" in DATA_PAGE_LOGIN.
+    "DATA_PAGE_ADDRESS": "",
+    // What the first person is called in the history. They can change it on the page.
+    "PERSON": "",
+    // Change this to any other word, and every device and session is gone. Then the wallet that gets the money lets in the first device again.
+    "START_AGAIN": "1",
+    // When the key of the install and the takeover link end: two times, with a space between them.
+    "INSTALL_ENDS": "",
+    "CLOUDFLARE_API": "https://api.cloudflare.com/client/v4"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "DOOR", "class_name": "Door" }, { "name": "DESK", "class_name": "Desk", "script_name": "axp-paywall" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Door"] }]
+}

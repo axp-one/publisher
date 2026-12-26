@@ -1,0 +1,27 @@
+{
+  "name": "@axp/paywall",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./beside": "./src/beside.ts",
+    "./facilitator": "./src/facilitator.ts",
+    "./nodes": "./src/nodes.ts",
+    "./open": "./src/open.ts",
+    "./page": "./src/page.ts",
+    "./shelf": "./src/shelf.ts",
+    "./workbench": "./src/workbench.ts"
+  },
+  "scripts": {
+    "types": "WRANGLER_HIDE_BANNER=true wrangler types >/dev/null && tsc -p ."
+  },
+  "dependencies": {
+    "@axp/core": "workspace:*",
+    "@axp/solana": "workspace:*",
+    "@simplewebauthn/server": "14.2.1",
+    "@solana/kit": "8.6.0",
+    "jose": "6.3.1",
+    "zod": "4.6.7"
+  }
+}

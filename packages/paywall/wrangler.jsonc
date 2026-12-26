@@ -1,0 +1,49 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "axp-paywall",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-08",
+  // Where this Worker is the whole server (OWN_ADDRESS) it also gets "global_fetch_strictly_public". Without it no key for live data is taken.
+  // In front of a site it must stay off: there it would call itself.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Only our own lines: errors, a payment that AXP was believed about, and how long each step of a quick answer took. No visitor stands in them. A log of every request would keep visitors' addresses, and the word that opens paid data for an hour.
+  "observability": { "enabled": true, "head_sampling_rate": 1, "logs": { "enabled": true, "invocation_logs": false } },
+  "dev": { "port": 8820 },
+  // ORIGIN is only for a site this Worker does not stand in front of: where the real pages are. AXP_URL is AXP's gateway.
+  // OFFER_LINE "off": the publisher puts the short line under the heading themselves (React sites).
+  // OWN_ADDRESS: the one host name where this Worker is the whole server and shows the pages its owner wrote. Empty: it only stands in front.
+  // PAY_TO and LOWEST_PRICE are the publisher's own. AXP can never send them. Without them nothing is sold.
+  // Better with a secret SOLANA_NODE, the address of the publisher's own Solana node: then no data goes out on AXP's word alone.
+  // With a second one of another operator, SOLANA_NODE_2, a payment that the service calls "pending" needs nobody's word.
+  "vars": {
+    "SITE_ID": "",
+    "PAY_TO": "",
+    "LOWEST_PRICE": "",
+    "AXP_ROOT_KEY": "",
+    "FACILITATOR_URL": "https://x402.org/facilitator",
+    "AXP_URL": "",
+    "ORIGIN": "",
+    "OFFER_LINE": "on",
+    "OWN_ADDRESS": "",
+    // The data page is shut while one of these is empty. The one host name where it answers, and the number of the
+    // Cloudflare Access application that signs people in ("Application Audience tag"). Who may come in stands in the secret DATA_PAGE_PEOPLE.
+    "DATA_PAGE_ADDRESS": "",
+    "DATA_PAGE_LOGIN": "",
+    // Filled in by the Install button, with what was typed there. Both can be changed on the data page, and then this counts no more.
+    "COMPANY": "",
+    "WEBSITE": ""
+  },
+  // The locked data, each piece under its own fingerprint ("sha256:…").
+  "kv_namespaces": [{ "binding": "DATA", "id": "00000000000000000000000000000000" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SITE", "class_name": "Site" },
+      { "name": "PAID", "class_name": "Paid" },
+      { "name": "DESK", "class_name": "Desk" },
+      { "name": "BOOK", "class_name": "Book" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Site", "Paid", "Desk", "Book"] }]
+}
