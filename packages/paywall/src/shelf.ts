@@ -19,6 +19,7 @@ type Kind = 'config' | 'offers';
 type Page = Message<'config'>['resources'][0];
 type Offer = Message<'offers'>['items'][0];
 interface Head {
+  /** Only for a program from before 0.3.3, should the site go back to it. */
   version: number;
   ids: string[];
   /** AXP's public key that signed this. When that key is withdrawn, what it signed counts for nothing any more. */
@@ -65,10 +66,16 @@ export class Shelf {
   /** What counts of the last message: nothing, once its key was withdrawn or left out of the list. A key that only came to its end takes nothing with it. */
   #head(kind: Kind): Head | undefined {
     const head = this.#store.get<Head>(kind);
-    const by = head && keptKeys(this.#store, this.#me.rootKey)?.keys.find((k) => k.x === head.by);
-    return by && !by.revoked && by.signs.includes(kind) ? head : undefined;
+    return head && this.#standing(kind).includes(head.by) ? head : undefined;
   }
-  #version = (kind: Kind) => this.#head(kind)?.version ?? 0;
+  /** AXP's public keys that may sign this and weren't withdrawn. */
+  #standing = (kind: Kind) =>
+    (keptKeys(this.#store, this.#me.rootKey)?.keys ?? []).filter((k) => !k.revoked && k.signs.includes(kind)).map((k) => k.x);
+  /**
+   * The highest number seen, kept for each key by itself. So a withdrawn key takes its own number with it, and a thief's high one locks out no
+   * honest news. The numbers of the good keys stay, and nobody can bring their old messages again.
+   */
+  #version = (kind: Kind) => Math.max(0, ...this.#standing(kind).map((x) => this.#store.get<number>(`${kind}/by/${x}`) ?? 0));
 
   /** Anyone may bring these; only AXP's signature and a higher number count. Every page has its own row, so a large site fits. */
   async accept(kind: Kind, jws: string): Promise<void> {
@@ -85,10 +92,12 @@ export class Shelf {
     rows.forEach((r, i) => {
       this.#store.put(`${NAMES[kind]}/${ids[i]}`, r);
     });
+    const by = signerOf(kind, jws, keys) as string;
+    this.#store.put(`${kind}/by/${by}`, m.version);
     this.#store.put<Head>(kind, {
       version: m.version,
       ids,
-      by: signerOf(kind, jws, keys) as string,
+      by,
       ...('expiresAt' in m ? { expiresAt: Math.min(m.expiresAt, this.#now() + AT_MOST) } : {}),
     });
   }

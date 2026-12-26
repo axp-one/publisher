@@ -177,6 +177,21 @@ test('offers of a withdrawn key are gone although the settings came with a good 
     undefined,
   ]);
 });
+test('after a stolen key is withdrawn, old news of a good key is still old', async () => {
+  for (const old of [{ revoked: true }, null]) {
+    const s = await shelf();
+    const good = await newKey('site-2');
+    await s.acceptKeys(await listWith(good, 2, {}));
+    const [first, second] = [await honest(good.signing, t0 - 100), await honest(good.signing, t0)];
+    for (const m of [first, second]) for (const kind of ['config', 'offers'] as const) await s.accept(kind, m[kind]);
+    await byThief(s);
+    await s.acceptKeys(await listWith(good, 3, old));
+    for (const m of [first, second]) for (const kind of ['config', 'offers'] as const) expect(await why(s.accept(kind, m[kind]))).toBe('older than one already seen');
+    const next = await honest(good.signing, t0 + 1); // far below the thief's number
+    for (const kind of ['config', 'offers'] as const) await s.accept(kind, next[kind]);
+    expect(s.shown()['/a']?.advertiserName).toBe('Acme');
+  }
+}); // biome-ignore format: long lines
 test('a key that only came to its end takes nothing with it', async () => {
   const s = await shelf();
   await s.accept('config', await config());
