@@ -57,8 +57,8 @@ const AT_MOST = 3 * DAY;
 export const SHOWS_A_DAY = 300;
 const SLOWLY = 600;
 /**
- * So many more writes a day for words that have to go because their key was withdrawn. Only a new list of keys from AXP's root key asks for one, so a
- * thief with another key can't. With these a site writes some 460 times a day at most, and Cloudflare's free plan allows 1,000.
+ * So many more writes a day for words that have to go because their key was withdrawn. Only a new list of keys from AXP's root key asks for one. While
+ * one is under way, a thief with a second stolen key can use them up. With these a site writes some 460 times a day at most, and Cloudflare's free plan allows 1,000.
  */
 const FOR_WITHDRAWALS = 20;
 /** Cloudflare's storage takes one write a second for the same name. */
