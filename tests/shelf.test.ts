@@ -3,7 +3,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { type Message, newKey, oneKey, sign, TEST_USDC, verify } from '@axp/core';
 import { BELIEVED, SHOWS_A_DAY, Shelf } from '@axp/paywall/shelf';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { address } from './fixtures.ts';
 import { makeKeys } from './keys.ts';
 import { memory, why } from './memory.ts';
@@ -305,4 +305,223 @@ test('AXP can have the pages written 300 times a day, then every ten minutes, an
   // A new day, and it goes at once again.
   clock.ahead = (midnight - t0 + 1) * 1000;
   expect(await s.update(await news(1004), write)).toBe(true);
+});
+
+/** What stands outside, where the pages read it. `slow` holds a write back until it is let go. */
+const outside = () => {
+  const o = { list: '{}', writes: 0 };
+  const write = async (list: string) => {
+    o.list = list;
+    o.writes++;
+  };
+  const slow = (end: 'arrives' | 'fails' = 'arrives') => {
+    let go = () => {};
+    const gate = new Promise<void>((r) => {
+      go = r;
+    });
+    const held = async (list: string) => {
+      await gate;
+      await write(list);
+      if (end === 'fails') throw new Error('no answer'); // it arrived all the same
+    };
+    return { go, held };
+  };
+  return { o, write, slow, who: () => (o.list.includes('Thief') ? 'thief' : o.list.includes('Acme') ? 'honest' : 'nobody') };
+};
+const thiefSays = async (version: number) => ({
+  config: await config({ version, expiresAt: FAR }),
+  offers: await offers(version, { advertiserName: 'Thief', showUntil: FAR, honourUntil: FAR }),
+});
+/** Keeps a test that needs some minutes away from midnight (UTC), when the counts begin again. */
+const oneDay = () => {
+  const midnight = (Math.floor(t0 / 86_400) + 1) * 86_400;
+  clock.ahead = Math.min(0, midnight - t0 - 7_200) * 1000;
+};
+
+test('a thief has used up the writes of the day: the withdrawal of the key takes the false words away all the same', async () => {
+  // Alone, together with honest news, with honest news that came before it and could not be shown, and after the storage failed once.
+  for (const how of ['alone', 'with news', 'after news', 'after a failure']) {
+    const s = await shelf();
+    oneDay();
+    const { write, who } = outside();
+    const next = await newKey('site-2');
+    await s.acceptKeys(await listWith(next, 2, {}));
+    for (let n = 1; n <= SHOWS_A_DAY; n++) await s.update(await thiefSays(n), write);
+    expect(who()).toBe('thief');
+    const news = await honest(next.signing);
+    if (how === 'after news') expect(await why(s.update(news, write))).toBe('AXP changed the pages too often today');
+    const withdrawn = { keys: await listWith(next, 3, { revoked: true }) };
+    if (how === 'after a failure') {
+      expect(await why(s.update(withdrawn, () => Promise.reject(new Error('busy'))))).toBe('busy');
+      clock.ahead += 11_000;
+    }
+    expect(await s.update(how === 'with news' ? { ...withdrawn, ...news } : withdrawn, write), how).toBe(true);
+    expect(who(), how).toBe({ alone: 'nobody', 'after a failure': 'nobody' }[how] ?? 'honest');
+  }
+});
+test('withdrawals go past the limit twenty times a day, not more, and nothing else does', async () => {
+  const s = await shelf();
+  oneDay();
+  const { o, write } = outside();
+  for (let n = 1; n <= SHOWS_A_DAY; n++) await s.update(await thiefSays(n), write);
+  let [last, list] = [await newKey('site-2'), 2];
+  for (let i = 0; i < 25; i++) {
+    const next = await newKey('site-2');
+    await why(s.update({ keys: await listWith(last, list++, null) }, write)); // the key before this one is gone
+    for (const [kind, jws] of Object.entries(await honest(last.signing))) await s.accept(kind as 'config' | 'offers', jws);
+    last = next;
+  }
+  expect(o.writes).toBe(SHOWS_A_DAY + 20);
+  expect(await why(s.update({ keys: await listWith(last, list, null) }, write))).toBe('AXP changed the pages too often today');
+});
+test('a slow write that ends after the withdrawal does not bring the false words back', async () => {
+  for (const end of ['arrives', 'fails'] as const) {
+    const s = await shelf();
+    const { write, slow, who } = outside();
+    const [next, { go, held }] = [await newKey('site-2'), slow(end)];
+    let turns = 0;
+    const thief = s.update(await thiefSays(1), (list) => (turns++ ? write(list) : held(list))).catch(() => false);
+    await new Promise((r) => setTimeout(r, 20));
+    const withdrawn = { keys: await listWith(next, 2, { revoked: true }) };
+    // AXP isn't told "ok" while the thief's write can still end: so it sends the list again.
+    expect(await why(s.update(withdrawn, write))).toBe('another write for the pages has not ended yet');
+    expect(who()).toBe('nobody');
+    go();
+    await thief;
+    expect(who(), end).toBe('nobody');
+    expect(await s.update(withdrawn, write)).toBe(false); // it is settled, and nothing more is due
+  }
+});
+test('nobody puts it right after a slow write: AXP was never told that all is well, and its next news does', async () => {
+  const s = await shelf();
+  const { write, slow, who } = outside();
+  const [next, { go, held }] = [await newKey('site-2'), slow()];
+  let turns = 0;
+  const thief = s.update(await thiefSays(1), (list) => (turns++ ? Promise.reject(new Error('busy')) : held(list))).catch(() => false);
+  await new Promise((r) => setTimeout(r, 20));
+  const withdrawn = { keys: await listWith(next, 2, { revoked: true }) };
+  expect(await why(s.update({ ...withdrawn, ...(await honest(next.signing)) }, write))).toBe(
+    'another write for the pages has not ended yet',
+  );
+  go();
+  await thief;
+  expect(who()).toBe('thief');
+  expect(await s.update({ ...withdrawn, ...(await honest(next.signing, t0 + 1)) }, write).catch((e: Error) => e.message)).toBe(true);
+  expect(who()).toBe('honest');
+});
+test('the program was stopped while it wrote: the next one says "ok" only when that write can have no effect any more', async () => {
+  const store = memory();
+  const s = await shelf(store);
+  const { write, slow, who } = outside();
+  const [next, { go, held }] = [await newKey('site-2'), slow()];
+  let turns = 0;
+  void s.update(await thiefSays(1), (list) => (turns++ ? new Promise(() => {}) : held(list))).catch(() => {});
+  await new Promise((r) => setTimeout(r, 20));
+  const setup = { siteId, rootKey: keys.root.x, payTo, lowestPrice: 50n, memoSecret: randomBytes(32), receiptKey: receipts.signing };
+  const after = new Shelf(store, setup, () => Date.now() + clock.ahead);
+  const withdrawn = { keys: await listWith(next, 2, { revoked: true }) };
+  expect(await why(after.update(withdrawn, write))).toBe('another write for the pages has not ended yet');
+  expect(who()).toBe('nobody');
+  go(); // what the stopped program had sent off arrives now
+  await new Promise((r) => setTimeout(r, 20));
+  expect(who()).toBe('thief');
+  clock.ahead = 61_000;
+  expect(await after.update(withdrawn, write)).toBe(true);
+  expect(who()).toBe('nobody');
+  clock.ahead = 0;
+});
+test('a write that never ends holds the site up for a minute, not for ever', async () => {
+  const s = await shelf();
+  const { write, who } = outside();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    let turns = 0;
+    const hung = why(
+      s.update({ config: await config(), offers: await offers() }, (list) => (turns++ ? write(list) : new Promise(() => {}))),
+    );
+    while (!turns) await new Promise((r) => setImmediate(r));
+    expect(await why(s.update({ config: await config({ version: 2 }) }, write))).toBe('another write for the pages has not ended yet');
+    await vi.advanceTimersByTimeAsync(62_000);
+    expect(await hung).toBe('accepted');
+    expect(who()).toBe('honest');
+    expect(await s.update({ config: await config({ version: 3 }) }, write)).toBe(true);
+    // Also when nothing else ran meanwhile: nobody knows whether it arrived, so it is written once more.
+    turns = 0;
+    const alone = why(s.update(await honest(keys.site, 4), (list) => (turns++ ? write(list) : new Promise(() => {}))));
+    while (!turns) await new Promise((r) => setImmediate(r));
+    await vi.advanceTimersByTimeAsync(62_000);
+    expect([await alone, turns]).toEqual(['accepted', 2]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+test('many messages at once get no more writes than the day has, and strangers get none while one is under way', async () => {
+  const s = await shelf();
+  oneDay();
+  const { o, slow } = outside();
+  const { go, held } = slow();
+  const all: Promise<unknown>[] = [];
+  for (let n = 1; n <= SHOWS_A_DAY + 50; n++) all.push(s.update(await thiefSays(n), held).catch(() => {}));
+  await new Promise((r) => setTimeout(r, 50));
+  clock.ahead += 11_000;
+  all.push(s.update({}, held).catch(() => {}));
+  go();
+  await Promise.all(all);
+  expect(o.writes).toBeLessThanOrEqual(SHOWS_A_DAY);
+  expect(o.writes).toBeGreaterThan(1);
+});
+test('a stranger gets nothing written again while a write is under way', async () => {
+  const s = await shelf();
+  const { o, slow, write } = outside();
+  const { go, held } = slow();
+  const first = s.update(await thiefSays(1), held);
+  await new Promise((r) => setTimeout(r, 20));
+  clock.ahead = 11_000;
+  expect(await s.update({}, write)).toBe(false);
+  expect(o.writes).toBe(0);
+  go();
+  expect(await first).toBe(true);
+  clock.ahead = 0;
+});
+test('a message whose key is withdrawn while it is checked is not taken in', async () => {
+  const s = await shelf();
+  const next = await newKey('site-2');
+  await s.acceptKeys(await listWith(next, 2, {}));
+  const news = await honest(next.signing);
+  for (const kind of ['config', 'offers'] as const) await s.accept(kind, news[kind]);
+  const stolen = (await thiefSays(t0 + 1)).offers;
+  // The check of the thief's message begins with the old list of keys and ends when the new one is in.
+  const check = crypto.subtle.verify.bind(crypto.subtle);
+  let [go, began] = [() => {}, () => {}];
+  const [gate, started] = [
+    new Promise<void>((r) => {
+      go = r;
+    }),
+    new Promise<void>((r) => {
+      began = r;
+    }),
+  ];
+  const held = vi.spyOn(crypto.subtle, 'verify').mockImplementationOnce(async (...a) => {
+    began();
+    await gate;
+    return check(...a);
+  });
+  const taken = why(s.accept('offers', stolen));
+  await started;
+  await s.acceptKeys(await listWith(next, 3, { revoked: true }));
+  go();
+  const said = await taken;
+  held.mockRestore();
+  expect(said).toBe('key was withdrawn');
+  expect(s.shown()['/a']?.advertiserName).toBe('Acme');
+});
+test('a key that was left out and comes back brings its offers back to the pages', async () => {
+  const s = await shelf();
+  const { write, who } = outside();
+  const next = await newKey('site-2');
+  await s.update({ config: await config(), offers: await offers() }, write);
+  await s.update({ keys: await listWith(next, 2, null) }, write);
+  expect(who()).toBe('nobody');
+  expect(await s.update({ keys: await listWith(next, 3, {}) }, write)).toBe(true);
+  expect(who()).toBe('honest');
 });

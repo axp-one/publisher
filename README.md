@@ -51,7 +51,7 @@ There are two ways. The code names both.
 
 **When AXP's key ends.** With the button, AXP holds a key to the temporary account for about an hour, until you take the account over. In that time it could change anything in it, this program too. Cloudflare ends the key at the takeover, and the data page lets nobody in before it has seen that the key is refused, however much time has gone by. A copy of the dead key stays in the settings of the data page's Worker (`INSTALL_KEY`). One use is left for it: the data page tells AXP which wallet signature let in the first device, and knows AXP by a word made from that key. With the command, AXP never has a key to your account.
 
-**Updates.** Nothing updates itself, and after the takeover AXP can't update the program either. With the command you install a newer version yourself. After the button there is no easy way yet. That is a gap: a fault that is found later stays in your site until you act.
+**Updates.** Nothing updates itself, and after the takeover AXP can't update the program either. With the command you install a newer version yourself. After the button there is no easy way yet. That is a gap: a fault that is found later stays in your site until you act. After an update from a version before 0.3.3, the site sells nothing until AXP has sent its settings again, at most half a day. In that time it also takes an older list of AXP's keys and older messages, as long as they haven't come to their end; AXP's current list puts an end to that.
 
 ## What AXP can't do to you
 

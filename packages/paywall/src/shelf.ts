@@ -38,6 +38,13 @@ export type Shown = Record<
 const OLDER = 'older than one already seen';
 /** Set while the pages don't show yet what AXP last sent: Cloudflare's storage refused to take it. */
 const UNSHOWN = 'unshown';
+interface Unshown {
+  tried: number;
+  /** A key was withdrawn, and what it signed may still stand on the pages. Stays until the pages are right again, whatever else comes in. */
+  gone?: boolean;
+  /** When the last write began that nobody has seen end well. */
+  began?: number;
+}
 const DAY = 86_400;
 /** How many payments a day may count as landed on AXP's word alone, for a site without a Solana node of its own. Honest ones are rare. */
 export const BELIEVED = 10;
@@ -49,6 +56,17 @@ const AT_MOST = 3 * DAY;
  */
 export const SHOWS_A_DAY = 300;
 const SLOWLY = 600;
+/**
+ * So many more writes a day for words that have to go because their key was withdrawn. Only a new list of keys from AXP's root key asks for one, so a
+ * thief with another key can't. With these a site writes some 460 times a day at most, and Cloudflare's free plan allows 1,000.
+ */
+const FOR_WITHDRAWALS = 20;
+/** Cloudflare's storage takes one write a second for the same name. */
+const APART = 1_100;
+/** Seconds. So long a write may take, also one that a stopped program had sent off. After that we take it as over. Cloudflare names no number. */
+const ARRIVES = 60;
+const UNCLEAR = 'another write for the pages has not ended yet';
+const KINDS = ['config', 'offers'] as const;
 const NAMES: Record<Kind, string> = { config: 'page', offers: 'offer' };
 
 /** What the site last heard from AXP, and the site's own secrets. The last good version stays until a newer good one comes. */
@@ -56,6 +74,14 @@ export class Shelf {
   readonly #store: Store;
   readonly #me: ShelfSetup;
   readonly #now: () => number;
+  /** Writes for the pages that haven't ended yet. */
+  #writing = 0;
+  /** Those of them that went past the day's limit. */
+  #beyond = 0;
+  /** Two of them ran at the same time, so nobody knows which one stands there now. */
+  #mixed = false;
+  /** When a program that ran before this one began a write whose end it didn't see. */
+  #before: number | undefined;
   constructor(store: Store, me: ShelfSetup, now: () => number) {
     this.#store = store;
     this.#me = me;
@@ -81,6 +107,9 @@ export class Shelf {
   async accept(kind: Kind, jws: string): Promise<void> {
     const keys = this.keys();
     const m = await verify(kind, jws, keys, { siteId: this.#me.siteId, minVersion: 1 }, this.#now());
+    const by = signerOf(kind, jws, keys) as string;
+    // The key may have been withdrawn while we checked this one.
+    if (!this.#standing(kind).includes(by)) throw new BadMessage('key was withdrawn');
     const rows: (Page | Offer)[] = 'items' in m ? m.items : m.resources;
     for (const r of rows) if (BigInt(r.priceAtomic) < this.#me.lowestPrice) throw new BadMessage('a price is below what this site accepts');
     // The number follows the clock. One from far ahead, made with a stolen key, would shut out every honest update after it.
@@ -92,7 +121,6 @@ export class Shelf {
     rows.forEach((r, i) => {
       this.#store.put(`${NAMES[kind]}/${ids[i]}`, r);
     });
-    const by = signerOf(kind, jws, keys) as string;
     this.#store.put(`${kind}/by/${by}`, m.version);
     this.#store.put<Head>(kind, {
       version: m.version,
@@ -117,44 +145,94 @@ export class Shelf {
     let refused: unknown;
     try {
       if (typeof m.keys === 'string') {
-        const stood = !!this.#head('config') && !!this.#head('offers');
+        const keys = () => KINDS.flatMap((kind) => this.#standing(kind).map((x) => `${kind} ${x}`));
+        const heads = () => KINDS.map((kind) => !!this.#head(kind)).join();
+        const [stood, had] = [keys(), heads()];
         await this.acceptKeys(m.keys);
-        // The key behind the offers was withdrawn: they leave the pages now, and not only when AXP sends new ones.
-        if (stood && !(this.#head('config') && this.#head('offers'))) {
-          this.#store.put(UNSHOWN, { news: 0, kind: 'keys', tried: 0 });
+        const fell = stood.some((x) => !keys().includes(x));
+        const changed = heads() !== had;
+        // A key was withdrawn: what it signed leaves the pages now, and not only when AXP sends new offers. That may also be words which the last good
+        // news couldn't replace yet. And what a key signed that comes back stands there again.
+        if (changed || (fell && this.#store.get(UNSHOWN))) {
+          this.#due(fell);
           news++;
         }
       }
-      for (const kind of ['config', 'offers'] as const) {
+      for (const kind of KINDS) {
         const jws = m[kind];
         if (typeof jws !== 'string') continue;
         await this.accept(kind, jws);
-        this.#store.put(UNSHOWN, { news: this.#version(kind), kind, tried: 0 });
+        this.#due();
         news++;
       }
     } catch (error) {
       refused = error;
     }
     // If the storage refused the last time, that is made up for now: AXP sends the same again, and it is no news any more.
-    const due = this.#store.get<{ news: number; kind: string; tried: number }>(UNSHOWN);
-    const late = !news && !!due && this.#now() - due.tried > 10;
-    if (due && (news || late)) {
+    const due = this.#store.get<Unshown>(UNSHOWN);
+    const late = !news && !!due && !this.#writing && this.#now() - due.tried > 10;
+    if (due && (news || late)) await this.#show(write);
+    if (refused && !(late && (refused as Error).message === OLDER)) throw refused;
+    return news > 0 || late;
+  }
+  #due(gone = false) {
+    const had = this.#store.get<Unshown>(UNSHOWN);
+    this.#store.put<Unshown>(UNSHOWN, { tried: 0, ...((gone || had?.gone) && { gone: true }), began: had?.began ?? had?.tried ?? 0 });
+  }
+  /**
+   * Writes the list for the pages, until what stands there is what counts now. A slow write can end after a newer one and put old words back, false
+   * ones too. So when two ran at the same time, the last to end writes once more, alone. Until then it stays due, also if the program is stopped,
+   * and AXP hears "refused" and sends it again a minute later. It hears "ok" only when it is certain what stands there.
+   */
+  async #show(write: (list: string) => Promise<void>): Promise<void> {
+    for (let turn = 1; ; turn++) {
+      const due = this.#store.get<Unshown>(UNSHOWN);
+      if (!due) return; // somebody else made it right meanwhile
+      this.#before ??= due.began ?? due.tried;
       const day = Math.floor(this.#now() / DAY);
       const shows = () => {
-        const had = this.#store.get<{ day: number; times: number; at: number }>('shows');
+        const had = this.#store.get<{ day: number; times: number; at: number; gone?: number }>('shows');
         return had?.day === day ? had : { day, times: 0, at: 0 };
       };
       // What AXP sent counts for every price at once. Only the pages show it later: AXP hears "refused" and sends it again.
-      const { times, at } = shows();
-      if (times >= SHOWS_A_DAY && this.#now() < at + SLOWLY) throw new Error('AXP changed the pages too often today');
-      this.#store.put(UNSHOWN, { ...due, tried: this.#now() });
-      await write(JSON.stringify(this.shown()));
-      this.#store.put('shows', { day, times: shows().times + 1, at: this.#now() }); // only what was written counts
-      const now = this.#store.get<{ news: number; kind: string }>(UNSHOWN);
-      if (now?.news === due.news && now.kind === due.kind) this.#store.delete(UNSHOWN); // unless something newer came in while we wrote
+      const { times, at, gone = 0 } = shows();
+      // Those under way count too: many messages can come at once.
+      const tooMany = times - gone + this.#writing - this.#beyond >= SHOWS_A_DAY && (this.#writing > 0 || this.#now() < at + SLOWLY);
+      const exempt = tooMany && !!due.gone && gone + this.#beyond < FOR_WITHDRAWALS;
+      if (tooMany && !exempt) throw new Error('AXP changed the pages too often today');
+      this.#store.put<Unshown>(UNSHOWN, { ...due, tried: this.#now(), began: this.#now() });
+      const list = JSON.stringify(this.shown());
+      if (this.#writing++) this.#mixed = true;
+      if (exempt) this.#beyond++;
+      let failed: unknown;
+      try {
+        await this.#inTime(write(list));
+        const had = shows(); // only what was written counts
+        this.#store.put('shows', { day, times: had.times + 1, at: this.#now(), gone: (had.gone ?? 0) + (exempt ? 1 : 0) });
+      } catch (error) {
+        failed = error;
+      }
+      if (exempt) this.#beyond--;
+      if (--this.#writing) throw failed ?? new Error(UNCLEAR); // the last one to end looks after it
+      const right = !failed && !this.#mixed && list === JSON.stringify(this.shown());
+      if (right && this.#now() < this.#before + ARRIVES) throw new Error(UNCLEAR);
+      if (right) return void this.#store.delete(UNSHOWN);
+      if (failed && !this.#mixed) throw failed;
+      if (turn === 3) throw new Error('the pages change too fast');
+      this.#mixed = false;
+      await new Promise((r) => setTimeout(r, APART));
     }
-    if (refused && !(late && (refused as Error).message === OLDER)) throw refused;
-    return news > 0 || late;
+  }
+  /** One that hangs would hold up every later one for ever. Whether it arrived nobody knows, so it is written once more. */
+  async #inTime(writing: Promise<void>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const over = new Promise<never>((_, no) => {
+      timer = setTimeout(() => {
+        this.#mixed = true;
+        no(new Error(UNCLEAR));
+      }, ARRIVES * 1000);
+    });
+    await Promise.race([writing, over]).finally(() => clearTimeout(timer));
   }
   /** What stands on the site's pages now, by path. Read on every page view, so it is kept as one small list outside this object. */
   shown(): Shown {
