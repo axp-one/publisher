@@ -214,7 +214,9 @@ test('from the first visit to a sale: written here, seen by visitors, priced for
   expect(await say('stop', { page: A })).toEqual({ code: 'ok' });
   expect(await price()).toEqual([410, 'no_data']);
   // Neither the command's old list nor an older one of our own brings it back.
-  await (await x.kv()).put('pages', JSON.stringify({ word: 'x', pages: { [A]: hash } }));
+  const old = JSON.stringify({ word: 'x', pages: { [A]: hash } });
+  await (await x.kv()).put('pages', old);
+  expect((await x.call(`http://${OWN}/.axp/data/${await sha256(old)}`, { method: 'POST' })).status).toBe(404); // nor is AXP told of it
   const { SITE } = await x.h.getWorker<{ SITE: { get(id: unknown): { sell(rev: number, pages: object): Promise<void> }; idFromName(n: string): unknown } }>('axp-paywall').getEnv();
   await SITE.get(SITE.idFromName('one')).sell(1, { [A]: hash });
   expect(await price()).toEqual([410, 'no_data']);

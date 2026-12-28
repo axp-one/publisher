@@ -11,6 +11,8 @@
   "scripts": {
     "try": "node try.ts",
     "test": "vitest run",
+    "attacks": "vitest run tests/attacks",
+    "faults": "node faults.ts",
     "types": "pnpm -r run types && tsc -p .",
     "screen": "node packages/paywall/screen/build.ts",
     "build": "pnpm --filter @axp/paywall exec wrangler deploy --dry-run --outdir dist/readers && pnpm --filter @axp/paywall exec wrangler deploy --config wrangler.data.jsonc --dry-run --outdir dist/data",

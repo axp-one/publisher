@@ -1,16 +1,16 @@
 // The door of a program that AXP installed: its rules, with a clock of ours. How it stands in
-// Cloudflare's runtime is in passkeys-page.test.ts.
+// Cloudflare's runtime is in sign-in-page.test.ts.
 
 import { doorProof } from '@axp/core';
 import type { Address } from '@axp/solana';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { Doorman, type Said } from '../packages/paywall/src/door.ts';
-import { APART, NOBODY, next, type Taken } from '../packages/paywall/src/taken.ts';
-import { Passkey, TestWallet, type Wrong } from './authenticator.ts';
+import { Doorman, type Said } from '../../packages/paywall/src/door.ts';
+import { APART, NOBODY, next, type Taken } from '../../packages/paywall/src/taken.ts';
+import { Passkey, TestWallet, type Wrong } from '../authenticator.ts';
 
 /** How often the package was asked to read a new passkey. What we refuse ourselves never gets there. */
 const read = vi.hoisted(() => ({ times: 0 }));
-vi.mock(import('../packages/paywall/node_modules/@simplewebauthn/server/esm/index.js'), async (original) => {
+vi.mock(import('../../packages/paywall/node_modules/@simplewebauthn/server/esm/index.js'), async (original) => {
   const real = await original();
   const verifyRegistrationResponse: typeof real.verifyRegistrationResponse = (o) => {
     read.times++;

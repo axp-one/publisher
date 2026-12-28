@@ -1,5 +1,5 @@
 // The two Workers of a program that AXP installed, in Cloudflare's own runtime: the takeover, the first device, a page that goes live, and what a
-// stranger meets at each address. The door's rules one by one are in passkeys.test.ts.
+// stranger meets at each address. The door's rules one by one are in takeover-and-sign-in.test.ts.
 
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { NETWORK, NO_DRAFT, VERSION } from '@axp/core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createTestHarness } from 'wrangler';
-import { Passkey, TestWallet } from './authenticator.ts';
-import { address } from './fixtures.ts';
-import { makeKeys } from './keys.ts';
+import { Passkey, TestWallet } from '../authenticator.ts';
+import { address } from '../fixtures.ts';
+import { makeKeys } from '../keys.ts';
 
 const HOST = 'localhost:4321';
 const PAGE = `http://${HOST}`;
@@ -21,7 +21,7 @@ const A = randomUUID();
 const KEY = 'key-of-the-install';
 const wallet = new TestWallet();
 const keys = await makeKeys();
-const folder = join(import.meta.dirname, '../packages/paywall');
+const folder = join(import.meta.dirname, '../../packages/paywall');
 const temp = mkdtempSync(join(tmpdir(), 'axp-door-'));
 
 /** AXP, the payment service and Cloudflare. */

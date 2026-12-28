@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { fromHeader, oneKey, paymentPayload, sha256, sign, toHeader, verify, type X402Quote } from '@axp/core';
 import type { Address } from '@axp/solana';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import { address } from './fixtures.ts';
-import { CHATGPT, DATA, PATH, pretend } from './pretend.ts';
+import { address } from '../fixtures.ts';
+import { CHATGPT, DATA, PATH, pretend } from '../pretend.ts';
 
 let w: Awaited<ReturnType<typeof pretend>>;
 beforeAll(async () => {

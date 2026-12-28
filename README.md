@@ -40,7 +40,7 @@ pnpm try
 
 It shows the free page, what an assistant gets, the same link once more, and the same link in a browser. `pnpm try --stay` leaves the page open for a look. This is the real program in Cloudflare's own local runtime. AXP, the payment service and the two Solana nodes are pretend ones, from [tests/pretend.ts](tests/pretend.ts).
 
-`pnpm check` runs the types, the build and all tests.
+`pnpm check` runs the types, the build and all tests. `pnpm attacks` runs only the attacks on the program, and `pnpm faults` takes its protections out one by one and looks whether a test notices. **What it was tested against, and the main faults that were found, is in [TESTING.md](TESTING.md).**
 
 ## How it gets to a site
 
@@ -55,13 +55,13 @@ There are two ways. The code names both.
 
 ## What AXP can't do to you
 
-|                                                                                                                                                                                                                                                                                  | Where it is decided                                   | The test                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Change the wallet that is paid, or go below your lowest price. Both are settings in your own Cloudflare account. A change counts for offers from before too, within a minute: an open that already has its price may still be paid at that price, to the wallet that stood there | [shelf.ts](packages/paywall/src/shelf.ts)             | "AXP can change neither the wallet nor the lowest price" in [one-open](tests/one-open.test.ts) |
-| Get data by saying "it is paid", if you have set a Solana node of your own                                                                                                                                                                                                       | [open.ts](packages/paywall/src/open.ts), `#decide`    | "somebody holds all of AXP's keys…" in [one-open](tests/one-open.test.ts)                      |
-| Choose which data is sold. That is your own list                                                                                                                                                                                                                                 | [index.ts](packages/paywall/src/index.ts), `#forSale` | "a price is for what the publisher put on the page itself…" in [page](tests/page.test.ts)      |
-| Run scripts on your pages, or offer a file for download under your name                                                                                                                                                                                                          | [page.ts](packages/paywall/src/page.ts)               | "an answer of AXP is a page or a text…" in [page](tests/page.test.ts)                          |
-| Hold up your pages by being silent. A page view never asks AXP anything                                                                                                                                                                                                          | [page.ts](packages/paywall/src/page.ts), `offerFor`   | "a store that never answers holds up no page" in [page](tests/page.test.ts)                    |
+|                                                                                                                                                                                                                                                                                  | Where it is decided                                   | The test                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Change the wallet that is paid, or go below your lowest price. Both are settings in your own Cloudflare account. A change counts for offers from before too, within a minute: an open that already has its price may still be paid at that price, to the wallet that stood there | [shelf.ts](packages/paywall/src/shelf.ts)             | "AXP can change neither the wallet nor the lowest price" in [payment](tests/attacks/payment.test.ts) |
+| Get data by saying "it is paid", if you have set a Solana node of your own                                                                                                                                                                                                       | [open.ts](packages/paywall/src/open.ts), `#decide`    | "somebody holds all of AXP's keys…" in [payment](tests/attacks/payment.test.ts)                      |
+| Choose which data is sold. That is your own list                                                                                                                                                                                                                                 | [index.ts](packages/paywall/src/index.ts), `#forSale` | "a price is for what the publisher put on the page itself…" in [page](tests/page.test.ts)            |
+| Run scripts on your pages, or offer a file for download under your name                                                                                                                                                                                                          | [page.ts](packages/paywall/src/page.ts)               | "an answer of AXP is a page or a text…" in [page](tests/page.test.ts)                                |
+| Hold up your pages by being silent. A page view never asks AXP anything                                                                                                                                                                                                          | [page.ts](packages/paywall/src/page.ts), `offerFor`   | "a store that never answers holds up no page" in [page](tests/page.test.ts)                          |
 
 ## What AXP can do
 
@@ -103,7 +103,7 @@ There are two ways. The code names both.
 | `packages/paywall/src/desk.ts`, `workbench.ts`, `screen/` | The data page, where you write pages and put in data |
 | `packages/core/src/messages.ts`                           | Every message between your site and AXP              |
 | `packages/solana/src/payment.ts`                          | Reads a payment and refuses every other shape        |
-| `tests/`                                                  | The tests, and the pretend AXP                       |
+| `tests/`, `tests/attacks/`                                | The tests, the attacks, and the pretend AXP          |
 
 ## What isn't proven here
 

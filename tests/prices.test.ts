@@ -1,4 +1,4 @@
-// The price that goes beside a visit, and what two Solana nodes must say before a payment counts. A whole open is in one-open.test.ts.
+// The price that goes beside a visit, and what two Solana nodes must say before a payment counts. A whole open is in attacks/payment.test.ts.
 
 import { randomUUID } from 'node:crypto';
 import { newKey, oneKey, sha256, sign, TEST_USDC, verify } from '@axp/core';

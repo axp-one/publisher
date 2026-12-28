@@ -215,7 +215,11 @@ export class Shelf {
       if (exempt) this.#beyond--;
       if (--this.#writing) throw failed ?? new Error(UNCLEAR); // the last one to end looks after it
       const right = !failed && !this.#mixed && list === JSON.stringify(this.shown());
-      if (right && this.#now() < this.#before + ARRIVES) throw new Error(UNCLEAR);
+      if (right && this.#now() < this.#before + ARRIVES) {
+        // This one ended well, so only the one from before counts. Else each new start would begin the wait again, and anybody can cause one.
+        this.#store.put<Unshown>(UNSHOWN, { ...(this.#store.get<Unshown>(UNSHOWN) ?? due), began: this.#before });
+        throw new Error(UNCLEAR);
+      }
       if (right) return void this.#store.delete(UNSHOWN);
       if (failed && !this.#mixed) throw failed;
       if (turn === 3) throw new Error('the pages change too fast');

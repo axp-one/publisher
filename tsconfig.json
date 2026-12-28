@@ -26,5 +26,5 @@
     "packages/paywall/src/own.ts",
     "packages/paywall/src/page.ts"
   ],
-  "include": ["packages/*/src/**/*.ts", "packages/paywall/screen/build.ts", "tests/**/*.ts", "try.ts", "vitest.config.ts"]
+  "include": ["packages/*/src/**/*.ts", "packages/paywall/screen/build.ts", "tests/**/*.ts", "try.ts", "faults.ts", "vitest.config.ts"]
 }
